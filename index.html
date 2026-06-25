@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Budget Manager PWA</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <meta name="theme-color" content="#2563eb">
+    
+    <!-- External Libraries -->
+    <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+    <style>
+        :root {
+            --color-primary: #2563eb;
+            --color-primary-dark: #1d4ed8;
+            --color-bg: #f8fafc;
+            --color-card: #ffffff;
+            --color-text: #1e293b;
+            --color-text-muted: #64748b;
+            --color-border: #e2e8f0;
+            --color-success: #10b981;
+            --color-danger: #ef4444;
+            --color-warning: #f59e0b;
+            --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --color-bg: #0f172a;
+                --color-card: #1e293b;
+                --color-text: #f1f5f9;
+                --color-text-muted: #94a3b8;
+                --color-border: #334155;
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--color-bg);
+            color: var(--color-text);
+            line-height: 1.5;
+            overflow-x: hidden;
+        }
+
+        /* Layout */
+        .app-container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding-bottom: calc(70px + var(--safe-area-inset-bottom));
+        }
+
+        .header {
+            position: sticky;
+            top: 0;
+            background-color: var(--color-primary);
+            color: white;
+            padding: 1rem;
+            text-align: center;
+            z-index: 100;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .view {
+            display: none;
+            padding: 1rem;
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        .view.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Navigation */
+        .nav-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background-color: var(--color-card);
+            display: flex;
+            justify-content: space-around;
+            padding: 0.5rem 0 calc(0.5rem + var(--safe-area-inset-bottom));
+            border-top: 1px solid var(--color-border);
+            z-index: 1000;
+        }
+
+        .nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: var(--color-text-muted);
+            text-decoration: none;
+            font-size: 0.75rem;
+            flex: 1;
+            padding: 0.5rem;
+            border: none;
+            background: none;
+            cursor: pointer;
+        }
+
+        .nav-item.active {
+            color: var(--color-primary);
+        }
+
+        .nav-icon {
+            font-size: 1.5rem;
+            margin-bottom: 2px;
+        }
+
+        /* Components */
+        .card {
+            background-color: var(--color-card);
+            border-radius: 12px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            border: 1px solid var(--color-border);
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            border: none;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+            min-height: 44px;
+            font-size: 1rem;
+            width: 100%;
+        }
+
+        .btn-primary { background-color: var(--color-primary); color: white; }
+        .btn-secondary { background-color: var(--color-border); color: var(--color-text); }
+        .btn-danger { background-color: var(--color-danger); color: white; }
+        .btn:active { opacity: 0.8; }
+
+        .form-group {
+            margin-bottom: 1rem;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            color: var(--color-text-muted);
+        }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 0.75rem;
+            border-radius: 8px;
+            border: 1px solid var(--color-border);
+            background-color: var(--color-bg);
+            color: var(--color-text);
+            font-size: 1rem;
+            min-height: 44px;
+        }
+
+        /* Currency Input Wrapper */
+        .currency-input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .currency-symbol {
+            padding: 0 0.75rem;
+            color: var(--color-text-muted);
+            font-weight: 600;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        .currency-input-wrapper input {
+            flex: 1;
+        }
+
+        /* Currency specific positioning */
+        .currency-huf .currency-symbol { order: 2; }
+        .currency-huf input { order: 1; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+        
+        .currency-eur .currency-symbol, 
+        .currency-usd .currency-symbol { order: 1; }
+        .currency-eur input, 
+        .currency-usd input { order: 2; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+        /* Dashboard Stats */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        .stat-card {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 1.25rem;
+            font-weight: bold;
+        }
+
+        .stat-label {
+            font-size: 0.875rem;
+            color: var(--color-text-muted);
+        }
+
+        /* List Items */
+        .list-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .list-item:last-child { border-bottom: none; }
+
+        .list-item-info {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .list-item-icon {
+            font-size: 1.5rem;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            background-color: var(--color-bg);
+        }
+
+        .list-item-title { font-weight: 600; }
+        .list-item-subtitle { font-size: 0.875rem; color: var(--color-text-muted); }
+        .list-item-amount { font-weight: bold; }
+        .amount-expense { color: var(--color-danger); }
+        .amount-income { color: var(--color-success); }
+
+        /* Progress Bar */
+        .progress-container {
+            width: 100%;
+            background-color: var(--color-border);
+            border-radius: 10px;
+            height: 12px;
+            margin: 0.5rem 0;
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background-color: var(--color-primary);
+            transition: width 0.3s ease;
+        }
+
+        /* Banner & Toasts */
+        #install-banner, #update-toast {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background-color: var(--color-primary);
+            color: white;
+            padding: 1rem;
+            text-align: center;
+            z-index: 2000;
+            display: none;
+        }
+
+        #toast-container {
+            position: fixed;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2000;
+        }
+
+        .toast {
+            background-color: #333;
+            color: white;
+            padding: 0.75rem 1.5rem;
+            border-radius: 20px;
+            margin-top: 0.5rem;
+            font-size: 0.875rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            animation: slideUp 0.3s ease-out;
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        /* Modal */
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(0,0,0,0.5);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 3000;
+            padding: 1rem;
+        }
+
+        .modal-content {
+            background-color: var(--color-card);
+            border-radius: 12px;
+            width: 100%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+            padding: 1.5rem;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+        }
+
+        /* OCR Loading */
+        #ocr-loading {
+            display: none;
+            text-align: center;
+            padding: 2rem;
+        }
+
+        .spinner {
+            border: 4px solid rgba(0,0,0,0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: var(--color-primary);
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1rem;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .limit-exceeded {
+            color: var(--color-danger);
+            font-weight: bold;
+            font-size: 0.8rem;
+            margin-top: 0.25rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="install-banner">
+        Telepítsd az appot a legjobb élményért! <button class="btn btn-secondary" style="width:auto; padding: 2px 10px; min-height: 30px;" onclick="installApp()">Telepítés</button>
+    </div>
+
+    <div id="update-toast">
+        Frissítés elérhető — <button class="btn btn-secondary" style="width:auto; padding: 2px 10px; min-height: 30px;" onclick="updateApp()">Újratöltés</button>
+    </div>
+
+    <div class="app-container">
+        <header class="header">
+            <h1 style="margin:0; font-size: 1.25rem;">Budget Manager</h1>
+        </header>
+
+        <!-- View: Currency Selector (Initial Run) -->
+        <div id="view-onboarding" class="view">
+            <div class="card">
+                <h2>Üdvözlünk!</h2>
+                <p>Kérjük, válaszd ki az alapértelmezett pénznemedet. Ezt később nem tudod módosítani.</p>
+                <div class="form-group">
+                    <button class="btn btn-primary" style="margin-bottom:0.5rem;" onclick="setupCurrency('HUF')">HUF (Ft)</button>
+                    <button class="btn btn-primary" style="margin-bottom:0.5rem;" onclick="setupCurrency('EUR')">EUR (€)</button>
+                    <button class="btn btn-primary" onclick="setupCurrency('USD')">USD ($)</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- View: Dashboard -->
+        <div id="view-dashboard" class="view">
+            <div class="card">
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-label">Havi egyenleg</div>
+                        <div id="dash-balance" class="stat-value">0 Ft</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Havi kiadás</div>
+                        <div id="dash-expenses" class="stat-value">0 Ft</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <canvas id="expensesChart"></canvas>
+            </div>
+
+            <div class="card" id="prediction-card">
+                <h3>Havi predikció</h3>
+                <p id="prediction-text">Még nincs elég adat a predikcióhoz.</p>
+            </div>
+
+            <button class="btn btn-primary" onclick="openTransactionModal()">+ Új tranzakció</button>
+        </div>
+
+        <!-- View: Transactions -->
+        <div id="view-transactions" class="view">
+            <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h2 style="margin:0;">Tranzakciók</h2>
+                <button class="btn btn-primary" style="width:auto;" onclick="openOCR()">OCR Beolvasás</button>
+            </div>
+            <div id="transaction-list">
+                <!-- Transactions will be loaded here -->
+            </div>
+        </div>
+
+        <!-- View: Categories -->
+        <div id="view-categories" class="view">
+            <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+                <h2 style="margin:0;">Kategóriák</h2>
+                <button class="btn btn-primary" style="width:auto;" onclick="openCategoryModal()">+ Új</button>
+            </div>
+            <div id="category-list">
+                <!-- Categories will be loaded here -->
+            </div>
+        </div>
+
+        <!-- View: Savings -->
+        <div id="view-savings" class="view">
+            <h2>Megtakarítási cél</h2>
+            <div id="savings-container">
+                <!-- Savings goal will be loaded here -->
+            </div>
+        </div>
+
+        <!-- View: Settings -->
+        <div id="view-settings" class="view">
+            <h2>Beállítások</h2>
+            <div class="card">
+                <p>Aktív pénznem: <strong id="settings-currency">-</strong></p>
+                <button class="btn btn-danger" onclick="resetApp()">Minden adat törlése</button>
+            </div>
+            <div class="card">
+                <h3>Névjegy</h3>
+                <p>Budget Manager PWA v1.0<br>Offline-first személyes pénzügyi asszisztens.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Nav Bar -->
+    <nav class="nav-bar">
+        <button class="nav-item active" onclick="showView('dashboard')">
+            <span class="nav-icon">📊</span>
+            <span>Dashboard</span>
+        </button>
+        <button class="nav-item" onclick="showView('transactions')">
+            <span class="nav-icon">💸</span>
+            <span>Tranzakciók</span>
+        </button>
+        <button class="nav-item" onclick="showView('categories')">
+            <span class="nav-icon">🏷️</span>
+            <span>Kategóriák</span>
+        </button>
+        <button class="nav-item" onclick="showView('savings')">
+            <span class="nav-icon">🎯</span>
+            <span>Célok</span>
+        </button>
+        <button class="nav-item" onclick="showView('settings')">
+            <span class="nav-icon">⚙️</span>
+            <span>Beállítások</span>
+        </button>
+    </nav>
+
+    <!-- Modals -->
+    <!-- Transaction Modal -->
+    <div id="modal-transaction" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="transaction-modal-title">Új tranzakció</h2>
+                <button onclick="closeModal('modal-transaction')" style="background:none; border:none; font-size: 1.5rem;">&times;</button>
+            </div>
+            <form id="form-transaction">
+                <input type="hidden" id="trans-id">
+                <div class="form-group">
+                    <label>Típus</label>
+                    <select id="trans-type" onchange="updateCategoryOptions()">
+                        <option value="expense">Kiadás</option>
+                        <option value="income">Bevétel</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Összeg</label>
+                    <div id="trans-amount-wrapper" class="currency-input-wrapper">
+                        <span class="currency-symbol"></span>
+                        <input type="number" id="trans-amount" step="any" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Kategória</label>
+                    <select id="trans-category" required></select>
+                </div>
+                <div class="form-group">
+                    <label>Dátum</label>
+                    <input type="date" id="trans-date" required>
+                </div>
+                <div class="form-group">
+                    <label>Megjegyzés</label>
+                    <textarea id="trans-note" rows="2"></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Mentés</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Category Modal -->
+    <div id="modal-category" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="category-modal-title">Új kategória</h2>
+                <button onclick="closeModal('modal-category')" style="background:none; border:none; font-size: 1.5rem;">&times;</button>
+            </div>
+            <form id="form-category">
+                <input type="hidden" id="cat-id">
+                <div class="form-group">
+                    <label>Név</label>
+                    <input type="text" id="cat-name" required>
+                </div>
+                <div class="form-group">
+                    <label>Emoji ikon</label>
+                    <input type="text" id="cat-icon" placeholder="💰" required>
+                </div>
+                <div class="form-group">
+                    <label>Havi limit (opcionális)</label>
+                    <div id="cat-limit-wrapper" class="currency-input-wrapper">
+                        <span class="currency-symbol"></span>
+                        <input type="number" id="cat-limit" step="any">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Szín</label>
+                    <input type="color" id="cat-color" value="#2563eb">
+                </div>
+                <button type="submit" class="btn btn-primary">Mentés</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Savings Modal -->
+    <div id="modal-savings" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Cél szerkesztése</h2>
+                <button onclick="closeModal('modal-savings')" style="background:none; border:none; font-size: 1.5rem;">&times;</button>
+            </div>
+            <form id="form-savings">
+                <div class="form-group">
+                    <label>Név</label>
+                    <input type="text" id="sav-name" required>
+                </div>
+                <div class="form-group">
+                    <label>Célösszeg</label>
+                    <div id="sav-target-wrapper" class="currency-input-wrapper">
+                        <span class="currency-symbol"></span>
+                        <input type="number" id="sav-target" step="any" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Jelenlegi állás</label>
+                    <div id="sav-current-wrapper" class="currency-input-wrapper">
+                        <span class="currency-symbol"></span>
+                        <input type="number" id="sav-current" step="any" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Határidő</label>
+                    <input type="date" id="sav-deadline">
+                </div>
+                <button type="submit" class="btn btn-primary">Mentés</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- OCR Modal -->
+    <div id="modal-ocr" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>OCR Beolvasás</h2>
+                <button onclick="closeModal('modal-ocr')" style="background:none; border:none; font-size: 1.5rem;">&times;</button>
+            </div>
+            <div id="ocr-upload-ui">
+                <p>Tölts fel egy banki bizonylatot vagy képernyőképet az összeg kinyeréséhez.</p>
+                <input type="file" id="ocr-file" accept="image/*" style="margin-bottom: 1rem;">
+                <button class="btn btn-primary" onclick="processOCR()">Beolvasás indítása</button>
+            </div>
+            <div id="ocr-loading">
+                <div class="spinner"></div>
+                <p>Feldolgozás... Ez eltarthat egy ideig.</p>
+            </div>
+            <div id="ocr-result" style="display:none; margin-top: 1rem;">
+                <h3>Eredmény</h3>
+                <pre id="ocr-raw-text" style="font-size: 0.75rem; background: var(--color-bg); padding: 0.5rem; max-height: 150px; overflow-y: auto; white-space: pre-wrap;"></pre>
+                <p id="ocr-status-msg" style="font-weight:bold;"></p>
+                <button class="btn btn-primary" id="ocr-apply-btn">Adatok betöltése formba</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reallocation Modal -->
+    <div id="modal-reallocate" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Limit átcsoportosítás</h2>
+                <button onclick="closeModal('modal-reallocate')" style="background:none; border:none; font-size: 1.5rem;">&times;</button>
+            </div>
+            <p id="reallocate-msg"></p>
+            <div class="form-group">
+                <label>Válassz kategóriát, ahonnan levonjuk:</label>
+                <select id="reallocate-source"></select>
+            </div>
+            <button class="btn btn-primary" onclick="confirmReallocation()">Megerősítés</button>
+        </div>
+    </div>
+
+    <div id="toast-container"></div>
+
+    <script>
+        // --- Database Setup ---
+        const db = new Dexie("BudgetDB");
+        db.version(1).stores({
+            transactions: '++id, amount, categoryId, date, currency',
+            categories: '++id, name, icon, monthlyLimit',
+            savingsGoals: '++id, name',
+            settings: 'key'
+        });
+
+        // --- State Management ---
+        let currentCurrency = null;
+        let chartInstance = null;
+        let deferredInstallPrompt = null;
+        let categories = [];
+        let transactions = [];
+        let savingsGoal = null;
+
+        const CURRENCY_CONFIG = {
+            HUF: { symbol: 'Ft', position: 'after', space: ' ' },
+            EUR: { symbol: '€', position: 'before', space: ' ' },
+            USD: { symbol: '$', position: 'before', space: '' }
+        };
+
+        // --- App Lifecycle ---
+        async function initApp() {
+            // Check for currency setting
+            const currencySetting = await db.settings.get('currency');
+            if (!currencySetting) {
+                showView('onboarding');
+            } else {
+                currentCurrency = currencySetting.value;
+                document.getElementById('settings-currency').textContent = currentCurrency;
+                applyCurrencyToInputs();
+                await seedCategories();
+                await seedSavings();
+                await refreshData();
+                showView('dashboard');
+            }
+
+            // PWA Standalone check
+            if (!window.matchMedia('(display-mode: standalone)').matches && !localStorage.getItem('banner-hidden')) {
+                document.getElementById('install-banner').style.display = 'block';
+            }
+        }
+
+        async function setupCurrency(ccy) {
+            await db.settings.put({ key: 'currency', value: ccy });
+            currentCurrency = ccy;
+            document.getElementById('settings-currency').textContent = currentCurrency;
+            applyCurrencyToInputs();
+            await seedCategories();
+            await seedSavings();
+            await refreshData();
+            showView('dashboard');
+            showToast('Pénznem beállítva: ' + ccy);
+        }
+
+        async function seedCategories() {
+            const count = await db.categories.count();
+            if (count === 0) {
+                await db.categories.bulkAdd([
+                    { name: 'Élelmiszer', icon: '🛒', color: '#ef4444', monthlyLimit: null },
+                    { name: 'Közlekedés', icon: '🚗', color: '#3b82f6', monthlyLimit: null },
+                    { name: 'Szórakozás', icon: '🎬', color: '#10b981', monthlyLimit: null },
+                    { name: 'Lakhatás', icon: '🏠', color: '#f59e0b', monthlyLimit: null },
+                    { name: 'Bevétel', icon: '💰', color: '#8b5cf6', monthlyLimit: null }
+                ]);
+            }
+        }
+
+        async function seedSavings() {
+            const count = await db.savingsGoals.count();
+            if (count === 0) {
+                await db.savingsGoals.add({
+                    name: 'Vészhelyzeti alap',
+                    targetAmount: 500000,
+                    currentAmount: 0,
+                    deadline: null
+                });
+            }
+        }
+
+        // --- UI Logic ---
+        function showView(viewId) {
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById('view-' + viewId).classList.add('active');
+            
+            document.querySelectorAll('.nav-item').forEach(item => {
+                item.classList.toggle('active', item.getAttribute('onclick').includes(viewId));
+            });
+
+            if (viewId === 'dashboard') updateDashboard();
+            if (viewId === 'transactions') renderTransactions();
+            if (viewId === 'categories') renderCategories();
+            if (viewId === 'savings') renderSavings();
+        }
+
+        function applyCurrencyToInputs() {
+            const config = CURRENCY_CONFIG[currentCurrency];
+            document.querySelectorAll('.currency-input-wrapper').forEach(wrapper => {
+                wrapper.className = 'currency-input-wrapper currency-' + currentCurrency.toLowerCase();
+                wrapper.querySelector('.currency-symbol').textContent = config.symbol;
+            });
+        }
+
+        function formatCurrency(amount) {
+            if (!currentCurrency) return amount;
+            const config = CURRENCY_CONFIG[currentCurrency];
+            const formatted = new Intl.NumberFormat(currentCurrency === 'HUF' ? 'hu-HU' : (currentCurrency === 'EUR' ? 'de-DE' : 'en-US'), {
+                minimumFractionDigits: currentCurrency === 'HUF' ? 0 : 2,
+                maximumFractionDigits: currentCurrency === 'HUF' ? 0 : 2
+            }).format(amount);
+
+            if (config.position === 'before') {
+                return config.symbol + config.space + formatted;
+            } else {
+                return formatted + config.space + config.symbol;
+            }
+        }
+
+        function showToast(msg) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.textContent = msg;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        // --- Data Logic ---
+        async function refreshData() {
+            categories = await db.categories.toArray();
+            transactions = await db.transactions.orderBy('date').reverse().toArray();
+            const goals = await db.savingsGoals.toArray();
+            savingsGoal = goals[0];
+        }
+
+        async function updateDashboard() {
+            await refreshData();
+            const now = new Date();
+            const thisMonth = now.toISOString().substring(0, 7);
+            
+            const monthTrans = transactions.filter(t => t.date.startsWith(thisMonth));
+            const income = monthTrans.filter(t => {
+                const cat = categories.find(c => c.id === parseInt(t.categoryId));
+                return cat && cat.name === 'Bevétel';
+            }).reduce((sum, t) => sum + Number(t.amount), 0);
+            
+            const expense = monthTrans.filter(t => {
+                const cat = categories.find(c => c.id === parseInt(t.categoryId));
+                return cat && cat.name !== 'Bevétel';
+            }).reduce((sum, t) => sum + Number(t.amount), 0);
+
+            document.getElementById('dash-balance').textContent = formatCurrency(income - expense);
+            document.getElementById('dash-expenses').textContent = formatCurrency(expense);
+
+            renderChart(monthTrans);
+            updatePrediction(monthTrans, expense);
+        }
+
+        function renderChart(monthTrans) {
+            const expenseTrans = monthTrans.filter(t => {
+                const cat = categories.find(c => c.id === parseInt(t.categoryId));
+                return cat && cat.name !== 'Bevétel';
+            });
+
+            const catTotals = {};
+            expenseTrans.forEach(t => {
+                const cat = categories.find(c => c.id === parseInt(t.categoryId));
+                const name = cat ? cat.name : 'Egyéb';
+                catTotals[name] = (catTotals[name] || 0) + Number(t.amount);
+            });
+
+            const ctx = document.getElementById('expensesChart').getContext('2d');
+            if (chartInstance) chartInstance.destroy();
+            
+            chartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(catTotals),
+                    datasets: [{
+                        data: Object.values(catTotals),
+                        backgroundColor: Object.keys(catTotals).map(name => {
+                            const cat = categories.find(c => c.name === name);
+                            return cat ? cat.color : '#ccc';
+                        })
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: 'bottom' } }
+                }
+            });
+        }
+
+        function updatePrediction(monthTrans, currentExpense) {
+            if (monthTrans.length < 3) {
+                document.getElementById('prediction-text').textContent = "Még nincs elég adat a predikcióhoz.";
+                return;
+            }
+
+            const now = new Date();
+            const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+            const elapsedDays = now.getDate();
+            const predicted = (currentExpense / elapsedDays) * daysInMonth;
+
+            // Simple prediction text
+            let text = `Várható havi kiadás: ${formatCurrency(predicted)}. `;
+            
+            // Check category limits
+            const monthExpensesByCat = {};
+            monthTrans.forEach(t => {
+                monthExpensesByCat[t.categoryId] = (monthExpensesByCat[t.categoryId] || 0) + Number(t.amount);
+            });
+
+            let limitWarning = "";
+            categories.forEach(cat => {
+                if (cat.monthlyLimit) {
+                    const spent = monthExpensesByCat[cat.id] || 0;
+                    const catPredicted = (spent / elapsedDays) * daysInMonth;
+                    if (catPredicted > cat.monthlyLimit) {
+                        limitWarning += `Ha így folytatod, a(z) ${cat.name} limitet kb. ${formatCurrency(catPredicted - cat.monthlyLimit)}-tal léped túl. `;
+                    }
+                }
+            });
+
+            document.getElementById('prediction-text').textContent = text + limitWarning;
+        }
+
+        // --- Transaction CRUD ---
+        function openTransactionModal(id = null) {
+            const modal = document.getElementById('modal-transaction');
+            const form = document.getElementById('form-transaction');
+            form.reset();
+            document.getElementById('trans-date').value = new Date().toISOString().substring(0, 10);
+            updateCategoryOptions();
+
+            if (id) {
+                db.transactions.get(parseInt(id)).then(t => {
+                    document.getElementById('trans-id').value = t.id;
+                    document.getElementById('trans-amount').value = t.amount;
+                    document.getElementById('trans-category').value = t.categoryId;
+                    document.getElementById('trans-date').value = t.date;
+                    document.getElementById('trans-note').value = t.note;
+                    document.getElementById('trans-type').value = categories.find(c => c.id == t.categoryId)?.name === 'Bevétel' ? 'income' : 'expense';
+                    updateCategoryOptions();
+                    document.getElementById('trans-category').value = t.categoryId;
+                    document.getElementById('transaction-modal-title').textContent = "Tranzakció szerkesztése";
+                });
+            } else {
+                document.getElementById('trans-id').value = "";
+                document.getElementById('transaction-modal-title').textContent = "Új tranzakció";
+            }
+            modal.style.display = 'flex';
+        }
+
+        function updateCategoryOptions() {
+            const type = document.getElementById('trans-type').value;
+            const select = document.getElementById('trans-category');
+            select.innerHTML = "";
+            categories.forEach(cat => {
+                if ((type === 'income' && cat.name === 'Bevétel') || (type === 'expense' && cat.name !== 'Bevétel')) {
+                    const opt = document.createElement('option');
+                    opt.value = cat.id;
+                    opt.textContent = `${cat.icon} ${cat.name}`;
+                    select.appendChild(opt);
+                }
+            });
+        }
+
+        document.getElementById('form-transaction').onsubmit = async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('trans-id').value;
+            const data = {
+                amount: Number(document.getElementById('trans-amount').value),
+                categoryId: parseInt(document.getElementById('trans-category').value),
+                date: document.getElementById('trans-date').value,
+                note: document.getElementById('trans-note').value,
+                currency: currentCurrency,
+                source: "manual"
+            };
+
+            if (id) {
+                await db.transactions.update(parseInt(id), data);
+            } else {
+                await db.transactions.add(data);
+            }
+
+            // Check limit
+            const cat = categories.find(c => c.id === data.categoryId);
+            if (cat && cat.monthlyLimit) {
+                const month = data.date.substring(0, 7);
+                const spent = (await db.transactions.where('categoryId').equals(cat.id).toArray())
+                    .filter(t => t.date.startsWith(month))
+                    .reduce((sum, t) => sum + Number(t.amount), 0);
+                
+                if (spent > cat.monthlyLimit) {
+                    showReallocateModal(cat, spent - cat.monthlyLimit);
+                }
+            }
+
+            closeModal('modal-transaction');
+            showToast('Tranzakció mentve');
+            refreshData().then(() => {
+                if (document.getElementById('view-dashboard').classList.contains('active')) updateDashboard();
+                if (document.getElementById('view-transactions').classList.contains('active')) renderTransactions();
+            });
+        };
+
+        async function renderTransactions() {
+            const list = document.getElementById('transaction-list');
+            list.innerHTML = "";
+            transactions.forEach(t => {
+                const cat = categories.find(c => c.id === parseInt(t.categoryId));
+                const isIncome = cat && cat.name === 'Bevétel';
+                const div = document.createElement('div');
+                div.className = 'card list-item';
+                div.innerHTML = `
+                    <div class="list-item-info" onclick="openTransactionModal(${t.id})">
+                        <div class="list-item-icon">${cat ? cat.icon : '❓'}</div>
+                        <div>
+                            <div class="list-item-title">${cat ? cat.name : 'Ismeretlen'}</div>
+                            <div class="list-item-subtitle">${t.date} ${t.note ? '• ' + t.note : ''}</div>
+                        </div>
+                    </div>
+                    <div class="list-item-amount ${isIncome ? 'amount-income' : 'amount-expense'}">
+                        ${isIncome ? '+' : '-'}${formatCurrency(t.amount)}
+                        <button onclick="deleteTransaction(${t.id})" style="background:none; border:none; color:var(--color-danger); margin-left:10px; padding:10px;">🗑️</button>
+                    </div>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        async function deleteTransaction(id) {
+            if (confirm('Biztosan törlöd ezt a tranzakciót?')) {
+                await db.transactions.delete(id);
+                showToast('Tranzakció törölve');
+                refreshData().then(renderTransactions);
+            }
+        }
+
+        // --- Category Management ---
+        function openCategoryModal(id = null) {
+            const modal = document.getElementById('modal-category');
+            const form = document.getElementById('form-category');
+            form.reset();
+            if (id) {
+                db.categories.get(parseInt(id)).then(c => {
+                    document.getElementById('cat-id').value = c.id;
+                    document.getElementById('cat-name').value = c.name;
+                    document.getElementById('cat-icon').value = c.icon;
+                    document.getElementById('cat-limit').value = c.monthlyLimit || "";
+                    document.getElementById('cat-color').value = c.color;
+                    document.getElementById('category-modal-title').textContent = "Kategória szerkesztése";
+                });
+            } else {
+                document.getElementById('cat-id').value = "";
+                document.getElementById('category-modal-title').textContent = "Új kategória";
+            }
+            modal.style.display = 'flex';
+        }
+
+        document.getElementById('form-category').onsubmit = async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('cat-id').value;
+            const data = {
+                name: document.getElementById('cat-name').value,
+                icon: document.getElementById('cat-icon').value,
+                monthlyLimit: document.getElementById('cat-limit').value ? Number(document.getElementById('cat-limit').value) : null,
+                color: document.getElementById('cat-color').value
+            };
+
+            if (id) {
+                await db.categories.update(parseInt(id), data);
+            } else {
+                await db.categories.add(data);
+            }
+
+            closeModal('modal-category');
+            showToast('Kategória mentve');
+            refreshData().then(renderCategories);
+        };
+
+        async function renderCategories() {
+            const list = document.getElementById('category-list');
+            list.innerHTML = "";
+            const now = new Date().toISOString().substring(0, 7);
+            
+            for (const cat of categories) {
+                const spent = transactions
+                    .filter(t => t.categoryId === cat.id && t.date.startsWith(now))
+                    .reduce((sum, t) => sum + Number(t.amount), 0);
+
+                const div = document.createElement('div');
+                div.className = 'card';
+                let limitInfo = "";
+                if (cat.monthlyLimit) {
+                    const percent = Math.min(100, (spent / cat.monthlyLimit) * 100);
+                    const isOver = spent > cat.monthlyLimit;
+                    limitInfo = `
+                        <div style="margin-top: 0.5rem;">
+                            <div style="display:flex; justify-content:space-between; font-size: 0.8rem;">
+                                <span>Limit: ${formatCurrency(cat.monthlyLimit)}</span>
+                                <span class="${isOver ? 'limit-exceeded' : ''}">${formatCurrency(spent)} (${Math.round(percent)}%)</span>
+                            </div>
+                            <div class="progress-container">
+                                <div class="progress-bar" style="width: ${percent}%; background-color: ${isOver ? 'var(--color-danger)' : 'var(--color-primary)'};"></div>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                div.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <div class="list-item-info" onclick="openCategoryModal(${cat.id})">
+                            <div class="list-item-icon" style="background-color: ${cat.color}22;">${cat.icon}</div>
+                            <div class="list-item-title">${cat.name}</div>
+                        </div>
+                        <button onclick="deleteCategory(${cat.id})" style="background:none; border:none; color:var(--color-danger); padding:10px;">🗑️</button>
+                    </div>
+                    ${limitInfo}
+                `;
+                list.appendChild(div);
+            }
+        }
+
+        async function deleteCategory(id) {
+            const transCount = await db.transactions.where('categoryId').equals(id).count();
+            if (transCount > 0) {
+                alert('Ez a kategória nem törölhető, mert tranzakciók tartoznak hozzá.');
+                return;
+            }
+            if (confirm('Biztosan törlöd ezt a kategóriát?')) {
+                await db.categories.delete(id);
+                showToast('Kategória törölve');
+                refreshData().then(renderCategories);
+            }
+        }
+
+        // --- Savings Goals ---
+        function renderSavings() {
+            const container = document.getElementById('savings-container');
+            if (!savingsGoal) return;
+
+            const percent = Math.min(100, (savingsGoal.currentAmount / savingsGoal.targetAmount) * 100);
+            container.innerHTML = `
+                <div class="card">
+                    <h3>${savingsGoal.name}</h3>
+                    <div style="display:flex; justify-content:space-between; font-size: 0.875rem;">
+                        <span>Cél: ${formatCurrency(savingsGoal.targetAmount)}</span>
+                        <span>Aktuális: ${formatCurrency(savingsGoal.currentAmount)}</span>
+                    </div>
+                    <div class="progress-container">
+                        <div class="progress-bar" style="width: ${percent}%;"></div>
+                    </div>
+                    <div style="text-align:center; font-weight:bold; margin: 0.5rem 0;">${Math.round(percent)}% kész</div>
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 1rem;">
+                        <button class="btn btn-primary" onclick="addSaving()">+ Hozzáadás</button>
+                        <button class="btn btn-secondary" onclick="openSavingsModal()">Szerkesztés</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function openSavingsModal() {
+            document.getElementById('sav-name').value = savingsGoal.name;
+            document.getElementById('sav-target').value = savingsGoal.targetAmount;
+            document.getElementById('sav-current').value = savingsGoal.currentAmount;
+            document.getElementById('sav-deadline').value = savingsGoal.deadline || "";
+            document.getElementById('modal-savings').style.display = 'flex';
+        }
+
+        document.getElementById('form-savings').onsubmit = async (e) => {
+            e.preventDefault();
+            const data = {
+                name: document.getElementById('sav-name').value,
+                targetAmount: Number(document.getElementById('sav-target').value),
+                currentAmount: Number(document.getElementById('sav-current').value),
+                deadline: document.getElementById('sav-deadline').value || null
+            };
+            await db.savingsGoals.update(savingsGoal.id, data);
+            closeModal('modal-savings');
+            showToast('Cél mentve');
+            refreshData().then(renderSavings);
+        };
+
+        async function addSaving() {
+            const amount = prompt("Mennyit szeretnél hozzáadni?");
+            if (amount && !isNaN(amount)) {
+                const newAmount = savingsGoal.currentAmount + Number(amount);
+                await db.savingsGoals.update(savingsGoal.id, { currentAmount: newAmount });
+                
+                // Also record as a transaction (optional, but requested in point 91)
+                const cat = categories.find(c => c.name === 'Bevétel');
+                await db.transactions.add({
+                    amount: Number(amount),
+                    categoryId: cat ? cat.id : null,
+                    date: new Date().toISOString().substring(0, 10),
+                    note: `Megtakarítás: ${savingsGoal.name}`,
+                    currency: currentCurrency,
+                    source: "manual"
+                });
+                
+                showToast('Hozzáadva a célhoz');
+                refreshData().then(renderSavings);
+            }
+        }
+
+        // --- Limit Reallocation ---
+        let overspentCat = null;
+        let overspentAmount = 0;
+
+        function showReallocateModal(cat, amount) {
+            overspentCat = cat;
+            overspentAmount = amount;
+            document.getElementById('reallocate-msg').textContent = `A(z) ${cat.name} kategória limitét túllépted ${formatCurrency(amount)}-tal. Szeretnéd levonni egy másik kategória maradékából?`;
+            
+            const select = document.getElementById('reallocate-source');
+            select.innerHTML = '<option value="">Válassz...</option>';
+            
+            const now = new Date().toISOString().substring(0, 7);
+            categories.forEach(c => {
+                if (c.id !== cat.id && c.monthlyLimit && c.name !== 'Bevétel') {
+                    const spent = transactions
+                        .filter(t => t.categoryId === c.id && t.date.startsWith(now))
+                        .reduce((sum, t) => sum + Number(t.amount), 0);
+                    const remaining = c.monthlyLimit - spent;
+                    if (remaining > 0) {
+                        const opt = document.createElement('option');
+                        opt.value = c.id;
+                        opt.textContent = `${c.name} (Maradék: ${formatCurrency(remaining)})`;
+                        select.appendChild(opt);
+                    }
+                }
+            });
+
+            if (select.options.length <= 1) {
+                document.getElementById('reallocate-msg').textContent += " (Nincs más kategória szabad limittel.)";
+            }
+            
+            document.getElementById('modal-reallocate').style.display = 'flex';
+        }
+
+        async function confirmReallocation() {
+            const sourceId = document.getElementById('reallocate-source').value;
+            if (!sourceId) return;
+
+            const sourceCat = categories.find(c => c.id === parseInt(sourceId));
+            
+            // Adjust limits
+            await db.categories.update(overspentCat.id, { monthlyLimit: overspentCat.monthlyLimit + overspentAmount });
+            await db.categories.update(sourceCat.id, { monthlyLimit: sourceCat.monthlyLimit - overspentAmount });
+            
+            closeModal('modal-reallocate');
+            showToast('Limit átcsoportosítva');
+            refreshData().then(renderCategories);
+        }
+
+        // --- OCR Logic ---
+        function openOCR() {
+            document.getElementById('ocr-upload-ui').style.display = 'block';
+            document.getElementById('ocr-loading').style.display = 'none';
+            document.getElementById('ocr-result').style.display = 'none';
+            document.getElementById('modal-ocr').style.display = 'flex';
+        }
+
+        async function processOCR() {
+            const fileInput = document.getElementById('ocr-file');
+            if (!fileInput.files[0]) return;
+
+            document.getElementById('ocr-upload-ui').style.display = 'none';
+            document.getElementById('ocr-loading').style.display = 'block';
+
+            try {
+                const worker = await Tesseract.createWorker('hun+eng');
+                const ret = await worker.recognize(fileInput.files[0]);
+                const text = ret.data.text;
+                await worker.terminate();
+
+                document.getElementById('ocr-raw-text').textContent = text;
+                
+                // Regex patterns
+                const patterns = {
+                    HUF: /(\d[\d\s]*)\s?(Ft|HUF)/i,
+                    EUR: /(€?\s?\d+[.,]\d{2})/i,
+                    USD: /(\$?\s?\d+[.,]\d{2})/i,
+                    date: /(\d{4}[-./]\d{2}[-./]\d{2})|(\d{2}[-./]\d{2}[-./]\d{4})/
+                };
+
+                let foundAmount = null;
+                let foundDate = null;
+
+                // Try to find amount based on current currency
+                const matchAmount = text.match(patterns[currentCurrency]);
+                if (matchAmount) {
+                    foundAmount = matchAmount[1].replace(/[^\d.,]/g, '').replace(',', '.');
+                    if (currentCurrency === 'HUF') foundAmount = foundAmount.replace(/\s/g, '');
+                }
+
+                const matchDate = text.match(patterns.date);
+                if (matchDate) {
+                    foundDate = matchDate[0].replace(/[./]/g, '-');
+                    // Simple conversion if DD-MM-YYYY
+                    if (foundDate.indexOf('-') === 2) {
+                        const parts = foundDate.split('-');
+                        foundDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                    }
+                }
+
+                document.getElementById('ocr-loading').style.display = 'none';
+                document.getElementById('ocr-result').style.display = 'block';
+
+                if (foundAmount) {
+                    document.getElementById('ocr-status-msg').textContent = `Felismerve: ${foundAmount} ${currentCurrency} ${foundDate ? 'és ' + foundDate : ''}`;
+                    document.getElementById('ocr-apply-btn').onclick = () => {
+                        closeModal('modal-ocr');
+                        openTransactionModal();
+                        document.getElementById('trans-amount').value = foundAmount;
+                        if (foundDate) document.getElementById('trans-date').value = foundDate;
+                    };
+                } else {
+                    document.getElementById('ocr-status-msg').textContent = "Nem sikerült automatikusan felismerni az összeget, kérlek töltsd ki manuálisan.";
+                    document.getElementById('ocr-apply-btn').onclick = () => {
+                        closeModal('modal-ocr');
+                        openTransactionModal();
+                    };
+                }
+
+            } catch (err) {
+                console.error(err);
+                alert("Hiba történt az OCR feldolgozás során.");
+                document.getElementById('ocr-loading').style.display = 'none';
+                document.getElementById('ocr-upload-ui').style.display = 'block';
+            }
+        }
+
+        // --- Helpers ---
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+
+        async function resetApp() {
+            if (confirm('BIZTOSAN törölni szeretnél minden adatot? Ez a művelet nem vonható vissza.')) {
+                await db.delete();
+                localStorage.clear();
+                location.reload();
+            }
+        }
+
+        // --- PWA Setup ---
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('service-worker.js').then(reg => {
+                    reg.addEventListener('updatefound', () => {
+                        const newWorker = reg.installing;
+                        newWorker.addEventListener('statechange', () => {
+                            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                                document.getElementById('update-toast').style.display = 'block';
+                            }
+                        });
+                    });
+                });
+            });
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            document.getElementById('install-banner').style.display = 'block';
+        });
+
+        function installApp() {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                deferredInstallPrompt.userChoice.then((choiceResult) => {
+                    if (choiceResult.outcome === 'accepted') {
+                        document.getElementById('install-banner').style.display = 'none';
+                    }
+                    deferredInstallPrompt = null;
+                });
+            }
+        }
+
+        function updateApp() {
+            navigator.serviceWorker.getRegistration().then(reg => {
+                if (reg.waiting) {
+                    reg.waiting.postMessage('skipWaiting');
+                    location.reload();
+                }
+            });
+        }
+
+        // Start
+        initApp();
+    </script>
+</body>
+</html>
